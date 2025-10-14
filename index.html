@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IFC Viewer</title>
+    <link rel="stylesheet" href="https://unpkg.com/@picocss/pico@1.5.7/css/pico.min.css">
+    <style>
+        body { margin: 0; }
+        #viewer-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+        #sidebar {
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 300px;
+            height: 100%;
+            background-color: #f0f0f0;
+            padding: 10px;
+            box-sizing: border-box;
+            overflow-y: auto;
+        }
+    </style>
+</head>
+<body>
+    <header class="container">
+        <hgroup>
+            <h1>IFC Viewer</h1>
+            <h2>A simple IFC viewer with metadata editing capabilities</h2>
+        </hgroup>
+    </header>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.155.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.155.0/examples/jsm/"
+            }
+        }
+    </script>
+    <script src="https://unpkg.com/web-ifc@0.0.44/web-ifc-api.js"></script>
+    <script src="https://unpkg.com/@thatopen/fragments@1.1.8/dist/fragments.js"></script>
+    <script src="https://unpkg.com/@thatopen/components@1.1.8/dist/components.js"></script>
+    <div id="viewer-container">
+    </div>
+    <div id="sidebar">
+        <h2>Properties</h2>
+        <div id="properties-container"></div>
+        <hr>
+        <div id="add-property-container">
+            <h3>Add New Property</h3>
+            <label for="new-property-name">Name:</label>
+            <input type="text" id="new-property-name">
+            <label for="new-property-value">Value:</label>
+            <input type="text" id="new-property-value">
+            <button id="add-property-button">Add Property</button>
+        </div>
+        <h2>Filters</h2>
+        <div id="filters-container">
+            <select id="property-filter-select"></select>
+            <input type="text" id="property-filter-input">
+            <button id="apply-filter-button">Apply Filter</button>
+        </div>
+        <hr>
+        <button id="export-ifc-button">Export IFC</button>
+        <input type="file" id="ifc-file-input">
+    </div>
+    <script type="module">
+        import * as THREE from 'three';
+        import * as FRAGS from 'https://unpkg.com/@thatopen/fragments@1.1.8/dist/fragments.js';
+        import * as COMP from 'https://unpkg.com/@thatopen/components@1.1.8/dist/components.js';
+
+        const container = document.getElementById('viewer-container');
+
+        const components = new COMP.Components();
+
+        components.scene = new COMP.SimpleScene(components);
+        components.renderer = new COMP.SimpleRenderer(components, container);
+        components.camera = new COMP.SimpleCamera(components);
+
+        components.init();
+
+        const grid = new COMP.SimpleGrid(components);
+        const axes = new COMP.SimpleAxes(components);
+
+        const ifcLoader = new COMP.IfcLoader(components);
+        await ifcLoader.setup();
+
+        const classifier = new COMP.Classifier(components);
+        const hider = new COMP.Hider(components);
+
+        const input = document.getElementById("ifc-file-input");
+
+        input.addEventListener("change", async (changed) => {
+            const file = changed.target.files[0];
+            const ifcURL = URL.createObjectURL(file);
+            const model = await ifcLoader.load(ifcURL);
+            components.scene.get().add(model);
+
+            await classifier.byModel(model.uuid);
+            await classifier.byStorey(model.uuid);
+            await classifier.byEntity(model.uuid);
+
+            const propertySelect = document.getElementById('property-filter-select');
+            propertySelect.innerHTML = '';
+            for (const name in classifier.list) {
+                const option = document.createElement('option');
+                option.value = name;
+                option.textContent = name;
+                propertySelect.appendChild(option);
+            }
+        });
+
+        const raycaster = new COMP.SimpleRaycaster(components);
+
+        container.addEventListener("dblclick", async () => {
+            const result = await raycaster.castRay();
+            if (!result) return;
+
+            const fragmentMap = result.fragment.map;
+            const fragmentId = result.fragment.id;
+            const expressId = fragmentMap.get(result.index);
+
+            const fragments = components.get(COMP.FragmentsManager);
+            const model = fragments.list[fragmentId];
+
+            const properties = await model.getProperties(expressId);
+
+            const propertiesContainer = document.getElementById('properties-container');
+            propertiesContainer.innerHTML = '';
+
+            for (const key in properties) {
+                const value = properties[key];
+                if (value) {
+                    const propDiv = document.createElement('div');
+
+                    const label = document.createElement('label');
+                    label.textContent = `${key}: `;
+                    propDiv.appendChild(label);
+
+                    const input = document.createElement('input');
+                    input.value = value;
+                    propDiv.appendChild(input);
+
+                    propertiesContainer.appendChild(propDiv);
+                }
+            }
+        });
+
+        const applyFilterButton = document.getElementById('apply-filter-button');
+        applyFilterButton.addEventListener('click', () => {
+            const classification = document.getElementById('property-filter-select').value;
+            const filterValue = document.getElementById('property-filter-input').value;
+            hider.isolate(classifier.list[classification][filterValue]);
+        });
+
+    </script>
+</body>
+</html>
